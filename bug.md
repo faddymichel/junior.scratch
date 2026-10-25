@@ -80,3 +80,45 @@ Only the answer shrinks.
 * **reliability** comes from splicing locally: untouched code is never rewritten, a missing block means we keep what was already there, an unknown block index is an error we can name, and nothing but the marked ranges can ever change on disk. 3 stays behind it as the net, and 4 makes hitting that net rare.
 
 So: 1 and 4 now, 3 behind them, 5 whenever, 2 never.
+
+## 1 has a hole: a block can ask for edits outside itself
+
+The marker says *where I am writing*, not *where the edit lands*.
+I regularly write inside a block things like "rename this everywhere", "the helper above is dead now, drop it", "add the import this needs" or "and update the signature in `instructions.md` to match".
+The instruction lives in the block, the edit does not.
+If the answer can only carry the marked ranges, those edits cannot be expressed at all: the model either silently drops them, or stuffs them into the block where they do not belong and the file stops making sense.
+
+So block only is too narrow. The answer has to be able to reach the rest of the file, and the rest of the project.
+
+### blocks by default, whole file when the edit escapes
+
+Let the model answer per file in one of two shapes, and let it choose:
+
+```json
+{
+  "edits": {
+    "index.js": { "0": "…", "3": "…" },
+    "instructions.md": "…the whole file…"
+  },
+  "commit": "…"
+}
+```
+
+* an **object** means splicing: keys are block indices, a missing key keeps what was already there, an unknown key is an error we can name,
+* a **string** means the whole file, used only when an instruction asks for something the marked ranges cannot hold.
+
+The rule for the model is one sentence: *return blocks, unless the edit has to happen outside a block, then return that whole file*.
+Files nobody edits are simply absent from `edits`, which is already how the splicing path behaves.
+
+### why this keeps the fix
+
+The cost is paid per file that actually escapes its blocks, not per file in the run.
+A ten file run where one instruction says "rename this everywhere" sends back nine small block lists and one full file, instead of ten full files.
+The common case stays tiny, the hard case stays possible, and nothing ever becomes impossible to ask for, which was the whole point of "without this kind of limitations".
+
+The safety the splicing gave us is kept where it still applies, and replaced where it does not:
+
+* for spliced files, untouched bytes are untouched, same as before,
+* for whole file answers, diff against what we read before writing, and in `--dry-run` print that diff instead of only the file name, so a model that "helpfully" reformats the rest of the file is visible and not a surprise in the commit.
+
+So: 1 with a whole file escape hatch, 4 now, 3 behind them, 5 whenever, 2 never.

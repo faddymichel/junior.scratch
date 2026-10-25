@@ -65,3 +65,18 @@ Then a run that cannot fit is visible before the request, not after it.
 ## what I would do first
 
 1 and 4 together remove the limitation for every realistic run, 2 makes it scale with any number of files, 3 stays as the last resort, 5 is a one line courtesy.
+
+## 2 is wrong, the files are not independent
+
+Only `main` treats them as separate entries in a list, the work does not.
+An edit in `index.js` is only correct if it agrees with what `instructions.md` promises, what `package.json` exports and what a review file says about the code it reviews.
+If each request sees one file, the model answers every cross file question by guessing, and it guesses confidently.
+More requests for worse edits is a bad trade, so 2 is out, and with it the idea of a commit message stitched from summaries of things nobody read together.
+
+The run stays **one request holding every file**.
+Only the answer shrinks.
+
+* **flexibility** comes from 1: the whole project stays in the input, blocks can sit in any file and in any number, and the size of the answer follows the size of the edits instead of the size of the repository. Passing one more file for context costs input, never output.
+* **reliability** comes from splicing locally: untouched code is never rewritten, a missing block means we keep what was already there, an unknown block index is an error we can name, and nothing but the marked ranges can ever change on disk. 3 stays behind it as the net, and 4 makes hitting that net rare.
+
+So: 1 and 4 now, 3 behind them, 5 whenever, 2 never.

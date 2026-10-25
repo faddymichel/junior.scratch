@@ -54,5 +54,20 @@ And one thing makes the message confusing instead of obvious:
 * In `#parse`, when parsing fails, say the answer is incomplete and print the
   tail of the raw text instead of leaking the raw `SyntaxError`.
 
-As a workaround right now, run `junior` on one file at a time, or raise
-`JUNIOR_MAX_TOKENS`.
+## What is fixed
+
+* `claude ()` now reads `stop_reason` from the final message, `gemini ()` reads
+  `finishReason` from the first candidate and `openAI ()` reads `status` with
+  `incomplete_details`. Any of them hitting the output limit throws
+  `Junior: my answer was cut short, give me fewer files!`, and `main ()` lets
+  that message through instead of wrapping it in "my mind is not working well".
+* `#maxTokens` is sent to all three providers: `max_tokens` for Claude,
+  `maxOutputTokens` for Gemini and `max_output_tokens` for OpenAI.
+* `#parse` no longer trusts `lastIndexOf ( '}' )`. A small scanner walks from the
+  first `{` to the brace that closes it, skipping anything inside strings. When
+  that brace is missing, or `JSON .parse` still fails, we report the answer as
+  incomplete and print its tail instead of the raw `SyntaxError`.
+
+Still open: the payload keeps asking for whole files back. Returning only the
+replacement text of each `={ ... }=` block also needs `instructions.md` to
+change, so it gets its own commit.

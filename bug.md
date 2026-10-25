@@ -4,70 +4,64 @@ I got this bug:
 
 ```sh
 $ junior *.js REVIEW.md
-Junior: my mind is not working well!
-SyntaxError: Unterminated string in JSON at position 15419 (line 1 column 15420)
+Junior: my answer was cut short, give me fewer files!
 ```
 
-## What it means
+# how to fix
 
-The error is thrown by `JSON .parse ( text )` inside `#parse`, so the answer
-reached us but it was not a complete JSON object: the parser walked into a
-string and never found its closing quote before the text ran out.
+as a user I want to use junior without this kind of limitations
 
-Position 15419 is not a bad character in our data, it is simply where the
-answer stopped.
+## why it happens
 
-## Why it happened
+One run is one request, and the request asks the model to hand back the **whole content of every file**.
+The answer is therefore always at least as long as everything we sent, plus the JSON escaping around it.
+`#maxTokens` defaults to 32000, so as soon as the files add up to more than that the model stops mid-answer and every provider branch throws `#cutShort`.
+Nothing was wrong with the request, the answer simply did not fit.
 
-The model is asked to return every file it was given, in full, inside one JSON
-string. With `*.js` plus `REVIEW.md` the answer has to repeat the whole of
-`index.js`, `server.js` and `REVIEW.md`, escaped, in a single line. That answer
-got cut off in the middle of one of those file strings.
+So the ceiling is on what comes **back**, not on what we send.
+That gives two directions: make the answer smaller, or stop forcing the whole job into a single answer.
 
-Two things make the cut silent:
+## 1. only ask for the blocks, not the files
 
-* We never look at why the model stopped. `claude ()` calls `.finalText ()` and
-  ignores `stop_reason`, `gemini ()` ignores `finishReason`, `openAI ()` ignores
-  `status` and `incomplete_details`. A truncated answer looks exactly like a
-  finished one.
-* `#maxTokens` is only sent to Claude. Gemini and OpenAI run on whatever default
-  output limit they have, which is easily smaller than what a full echo of the
-  files needs.
+This is the real fix.
+The instructions already mark the parts to edit with `={ ... }=`, so Junior can do the splicing itself:
 
-And one thing makes the message confusing instead of obvious:
+* keep sending the full files as context, the input side has plenty of room,
+* split each file on the markers and number the blocks,
+* ask for `{ "edits": { "index.js": { "0": "...", "1": "..." } }, "commit": "..." }`,
+* paste each replacement back into the file locally and write the result.
 
-* `#parse` cuts the text with `indexOf ( '{' )` and `lastIndexOf ( '}' )`. When
-  the answer is truncated there is no closing brace of the object left, so
-  `lastIndexOf` lands on some `}` that lives inside the file content (a block
-  marker `}=`, or any brace in the JavaScript we sent back). We then slice in
-  the middle of a string and hand that fragment to `JSON .parse`, which reports
-  an unterminated string rather than "the answer is incomplete".
+The answer then grows with the size of the edits, not with the size of the repository.
+A ten file review that only touches three blocks becomes a tiny answer.
+It also removes the risk of the model quietly reformatting untouched code on its way back.
 
-## How to fix it
+## 2. one request per file
 
-* Check the stop reason of each provider and fail with
-  `Junior: my answer was cut short, give me fewer files!` when the limit was hit.
-* Pass `#maxTokens` to Gemini (`maxOutputTokens`) and OpenAI (`max_output_tokens`)
-  too, so all three providers share one budget.
-* Stop asking for whole files back. Returning only the replacement text of each
-  `={ ... }=` block keeps the answer small and independent of file size.
-* In `#parse`, when parsing fails, say the answer is incomplete and print the
-  tail of the raw text instead of leaking the raw `SyntaxError`.
+Files are independent, nothing in `main` needs them answered together except the commit message.
+Send one request per file (`Promise.all`, so it is also faster), merge the returned files, then ask for the commit message in a last short request, or build it from the per file summaries.
+Each answer only ever carries a single file, so the limit stops depending on how many files I pass.
 
-## What is fixed
+## 3. continue instead of giving up
 
-* `claude ()` now reads `stop_reason` from the final message, `gemini ()` reads
-  `finishReason` from the first candidate and `openAI ()` reads `status` with
-  `incomplete_details`. Any of them hitting the output limit throws
-  `Junior: my answer was cut short, give me fewer files!`, and `main ()` lets
-  that message through instead of wrapping it in "my mind is not working well".
-* `#maxTokens` is sent to all three providers: `max_tokens` for Claude,
-  `maxOutputTokens` for Gemini and `max_output_tokens` for OpenAI.
-* `#parse` no longer trusts `lastIndexOf ( '}' )`. A small scanner walks from the
-  first `{` to the brace that closes it, skipping anything inside strings. When
-  that brace is missing, or `JSON .parse` still fails, we report the answer as
-  incomplete and print its tail instead of the raw `SyntaxError`.
+When the answer still hits `max_tokens`, do not throw straight away:
 
-Still open: the payload keeps asking for whole files back. Returning only the
-replacement text of each `={ ... }=` block also needs `instructions.md` to
-change, so it gets its own commit.
+* keep the partial text,
+* ask again with it as an assistant prefill (Anthropic) or as a previous turn plus "continue exactly where you stopped" (Gemini, OpenAI),
+* concatenate and parse once `#close` finds the matching brace.
+
+Two or three rounds, then give up with the current message.
+This is the safety net, not the plan, retries cost money and can drift.
+
+## 4. stop hardcoding 32000
+
+32000 is below what the models actually allow to write.
+Make the default per provider and only fall back to an env value when it is set, so the common case gets the full output window for free.
+
+## 5. tell me before spending
+
+In `--dry-run`, estimate the payload (characters divided by four is close enough) and print how it compares to the output limit.
+Then a run that cannot fit is visible before the request, not after it.
+
+## what I would do first
+
+1 and 4 together remove the limitation for every realistic run, 2 makes it scale with any number of files, 3 stays as the last resort, 5 is a one line courtesy.

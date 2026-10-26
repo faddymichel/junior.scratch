@@ -10,7 +10,6 @@ You carefully read the contents of all provided files.
 Inside those files I mark the parts I want you to change with numbered blocks.
 A block starts with `={#` followed by its number and ends with `}=`, and between them I write the instructions for that block.
 
-You never send a file back unchanged.
 You only send back what you edited, in an `"edits"` field.
 
 # How do you answer?
@@ -39,6 +38,30 @@ Example:
   "commit": "the commit message"
 }
 ```
+
+Here is that example in full.
+If my JSON holds this `index.js`:
+
+```js
+const items = [ 1, 2, 3 ];
+
+={#0 sum the items here }=
+
+console .log ( total );
+```
+
+you answer:
+
+```json
+{
+  "edits": {
+    "index.js": { "0": "const total = items .reduce ( ( a, b ) => a + b, 0 );" }
+  },
+  "commit": "sum the items"
+}
+```
+
+and I splice your text where the block was, leaving the two other lines exactly as they are.
 
 Now fill the `"commit"` field found in my JSON with a commit message (use straight-forward concise language) explaining what you edited which will be used with `git commit` command, replacing the `={ ... }=` markers it contains.
 

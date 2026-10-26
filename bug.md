@@ -122,3 +122,18 @@ The safety the splicing gave us is kept where it still applies, and replaced whe
 * for whole file answers, diff against what we read before writing, and in `--dry-run` print that diff instead of only the file name, so a model that "helpfully" reformats the rest of the file is visible and not a surprise in the commit.
 
 So: 1 with a whole file escape hatch, 4 now, 3 behind them, 5 whenever, 2 never.
+
+## streaming changes when the bytes arrive, not how many there are
+
+Streaming and `max_tokens` answer two different questions, and only one of them is ours.
+
+* **It is still one completion.** Streaming does not split the work, it splits the delivery. The model generates exactly the same sequence of tokens it would have generated without a stream, we just receive it in chunks instead of in one response body. Same request, same answer, same length.
+* **The stop reason is the limit.** Every provider ends the stream by telling us why it ended: `max_tokens` on Anthropic, `length` on OpenAI, `MAX_TOKENS` on Gemini. That flag is precisely what each branch reads before throwing `#cutShort`. The stream finished cleanly, the answer did not.
+* **The output window is not the context window.** We can push hundreds of thousands of tokens of files *in*, while a model is only allowed to write a few thousand to a few tens of thousands *out*. That ceiling belongs to the model, not to the transport, so no amount of streaming moves it. `#maxTokens` 32000 just sits below it, which is 4.
+* **JSON makes it fatal.** A truncated paragraph is still half useful. A truncated JSON object does not parse at all, so the run is lost even though almost all of the answer already reached us.
+
+What streaming does buy us is that last point in reverse: when the cut happens we are already holding every byte that arrived.
+That is what makes 3 cheap — instead of dropping the partial text we keep it, ask for the continuation, concatenate and parse once `#close` finds the matching brace.
+Streaming is what makes the net possible, it is not the net.
+
+So the ceiling stays where it was, on the answer, and the only way under it is to make the answer smaller. That is 1.

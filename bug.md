@@ -162,3 +162,18 @@ Three things fall out of that table, and they are exactly 4:
 * **Even the best ceiling is small.** 100000 tokens is roughly 400000 characters, and that is the single most generous model on the list; the one we actually run is more likely 64000, so ~256000 characters, JSON escaping included. A handful of source files plus a review file reaches that without trying.
 
 So raising the number buys headroom, not a fix. 4 stops us from throwing away window we already paid for, and 1 is still what removes the limitation.
+
+## done: 1 is in
+
+The answer no longer carries the files, only the edits.
+
+* every file still goes in whole as context, with its blocks numbered on the way out: `={#0 ... }=`,
+* the answer is `{ "edits": { "index.js": { "0": "…" }, "instructions.md": "…whole file…" }, "commit": "…" }`,
+* an object is spliced back locally, block by block: a missing key keeps the text that was already there, a key that names no block is an error saying which file and which number,
+* a string is the escape hatch for edits that have to happen outside a block, and `--dry-run` prints its diff against what we read, so a quiet reformat is visible before the commit,
+* a file nobody edited is absent from `edits` and is never written, never staged; a run with no edits says so instead of committing nothing,
+* `instructions.md` now describes those two shapes and the one sentence rule: return blocks, unless the edit has to happen outside a block, then return that whole file.
+
+The output now grows with the size of the edits instead of the size of the run, so passing one more file for context costs input only.
+
+Still open: 4 (per model defaults instead of the hardcoded 32000), 3 (continue from a partial answer) behind it, 5 whenever, 2 never.

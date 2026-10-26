@@ -19,6 +19,9 @@ export default class Junior {
 // what every provider throws when the model ran into its output limit
 #cutShort = 'Junior: my answer was cut short, give me fewer files!';
 
+// the ranges the user marked for editing, "={ ... }="
+#marker = /=\{[\s\S]*?\}=/g;
+
 async main ( ... argv ) {
 
 // "--dry-run" prints the outcome instead of writing and committing it
@@ -57,11 +60,21 @@ throw `Junior: I cannot read "${ file }"!\n${ error }`;
 
 }
 
+// the whole files go in as context, but every block gets a number the answer can name
+const blocks = {}, context = {};
+
+for ( const [ file, source ] of Object .entries ( sources ) ) {
+
+blocks [ file ] = this .#blocks ( source );
+context [ file ] = this .#number ( source, blocks [ file ] );
+
+}
+
 // the payload the model answers to, with a commit template to fill
 const input = JSON .stringify ( {
 
 instructions: this .#instructions,
-files: sources,
+files: context,
 commit: `={ write a title for your commit }=
 
 ${ files .map ( file => `* ${ file }: ={ write what you edited in this file }=` ) .join ( '\n' ) }`
@@ -74,7 +87,7 @@ try {
 
 const response = await this .#ask ( input );
 
-( { files: edits, commit } = this .#parse ( response ) );
+( { edits, commit } = this .#parse ( response ) );
 
 } catch ( error ) {
 
@@ -86,22 +99,61 @@ throw `Junior: my mind is not working well!\n${ error }`;
 
 }
 
-// on a dry run we only show the commit and the files it would touch
+// the answer only carries edits, the content we write is built here
+const outputs = {};
+
+for ( const [ file, edit ] of Object .entries ( edits ) ) {
+
+// the model is not allowed to invent files we never read
+if ( ! ( file in sources ) )
+throw `Junior: I never read "${ file }", I give up!`;
+
+// a string is the whole file, the escape hatch for edits a block cannot hold
+if ( typeof edit === 'string' ) {
+
+outputs [ file ] = edit;
+
+continue;
+
+}
+
+// an object is a list of blocks, and every key has to be a block we sent
+for ( const index of Object .keys ( edit ) )
+if ( ! /^\d+$/ .test ( index ) || Number ( index ) >= blocks [ file ] .length )
+throw `Junior: "${ file }" has no block ${ index }, I give up!`;
+
+outputs [ file ] = this .#splice ( sources [ file ], blocks [ file ], edit );
+
+}
+
+// on a dry run we only show the commit and what every file would become
 if ( dryRun ) {
 
 console .log ( commit );
 
-for ( const file of Object .keys ( edits ) )
-console .log ( `* ${ file }` );
+for ( const [ file, output ] of Object .entries ( outputs ) ) {
+
+const edit = edits [ file ];
+
+// a whole file answer can touch anything, so show what it touches
+if ( typeof edit === 'string' ) {
+
+console .log ( `* ${ file } (whole file)` );
+console .log ( this .#diff ( sources [ file ], output ) );
+
+} else
+console .log ( `* ${ file } (blocks ${ Object .keys ( edit ) .join ( ', ' ) })` );
+
+}
 
 return;
 
 }
 
-// write back every file the model returned, staying inside the repository
+// write back every file we built, staying inside the repository
 const written = [];
 
-for ( const [ file, output ] of Object .entries ( edits ) ) {
+for ( const [ file, output ] of Object .entries ( outputs ) ) {
 
 // the model is not allowed to invent files the repository does not track
 if ( ! this .#tracked ( root, file ) )
@@ -113,9 +165,91 @@ written .push ( file );
 
 }
 
+if ( written .length === 0 ) {
+
+console .log ( 'Junior: I had nothing to edit!' );
+
+return;
+
+}
+
 // stage exactly what we wrote, then commit it
 this .#git ( [ 'add', '--', ... written ] );
 this .#git ( [ 'commit', '-m', commit ] );
+
+};
+
+// where every marked block sits in a file, in the order they appear
+#blocks ( source ) {
+
+return [ ... source .matchAll ( this .#marker ) ] .map ( match => ( {
+
+start: match .index,
+end: match .index + match [ 0 ] .length,
+text: match [ 0 ]
+
+} ) );
+
+};
+
+// the same file with every block numbered, so the answer can name them
+#number ( source, blocks ) {
+
+let output = '', last = 0;
+
+blocks .forEach ( ( block, index ) => {
+
+output += source .slice ( last, block .start ) + `={#${ index }` + block .text .slice ( 2 );
+last = block .end;
+
+} );
+
+return output + source .slice ( last );
+
+};
+
+// put the returned blocks back where they came from, leaving the rest untouched
+#splice ( source, blocks, edit ) {
+
+let output = '', last = 0;
+
+blocks .forEach ( ( block, index ) => {
+
+const replacement = edit [ String ( index ) ];
+
+// a block the model left out keeps what was already there
+output += source .slice ( last, block .start ) + ( replacement === undefined ? block .text : replacement );
+last = block .end;
+
+} );
+
+return output + source .slice ( last );
+
+};
+
+// what a whole file answer changes, with the untouched head and tail cut away
+#diff ( before, after ) {
+
+const old = before .split ( '\n' ), now = after .split ( '\n' );
+
+let head = 0;
+
+while ( head < old .length && head < now .length && old [ head ] === now [ head ] )
+head ++;
+
+let tail = 0;
+
+while ( tail < old .length - head && tail < now .length - head
+&& old [ old .length - 1 - tail ] === now [ now .length - 1 - tail ] )
+tail ++;
+
+const removed = old .slice ( head, old .length - tail ) .map ( line => `  - ${ line }` );
+const added = now .slice ( head, now .length - tail ) .map ( line => `  + ${ line }` );
+
+if ( removed .length === 0 && added .length === 0 )
+return '  nothing changed';
+
+return [ ... removed, ... added ] .join ( '\n' );
 
 };
 
@@ -224,20 +358,30 @@ throw `the response is not valid JSON, it ends with:\n${ this .#tail ( text ) }`
 if ( output === null || typeof output !== 'object' )
 throw 'the response is not an object';
 
-const { files, commit } = output;
+const { edits, commit } = output;
 
-if ( files === null || typeof files !== 'object' )
-throw '"files" is not an object';
+if ( edits === null || typeof edits !== 'object' )
+throw '"edits" is not an object';
 
-// each file has to come back as plain text we can write
-for ( const [ file, input ] of Object .entries ( files ) )
-if ( typeof input !== 'string' )
-throw `"files.${ file }" is not a string`;
+// a file comes back either as a whole string or as a list of blocks
+for ( const [ file, edit ] of Object .entries ( edits ) ) {
+
+if ( typeof edit === 'string' )
+continue;
+
+if ( edit === null || typeof edit !== 'object' )
+throw `"edits.${ file }" is neither a string nor an object`;
+
+for ( const [ index, block ] of Object .entries ( edit ) )
+if ( typeof block !== 'string' )
+throw `"edits.${ file }.${ index }" is not a string`;
+
+}
 
 if ( typeof commit !== 'string' || commit .trim () === '' )
 throw '"commit" is not a non-empty string';
 
-return { files, commit };
+return { edits, commit };
 
 };
 

@@ -1,22 +1,69 @@
 # Junior
 
-Junior is a small helper that edits your code for you.
+Junior is a tiny command line helper.
+You mark the spots you want changed inside your own files.
+Junior sends those files to a large language model, puts the answer back exactly where you marked, and commits the result with git.
 
-You write **what you want** right inside your files, between two markers.
-Junior sends those files to a language model, puts the answer back exactly where the markers were, and commits the result with git.
+Nothing else in your files is touched.
 
-**You stay in charge:** you choose the files, you choose the spots, you read the commit.
+## In one minute
 
----
+1. Install Junior.
+2. Set the API key of the provider you want to use.
+3. Write a marker inside a file, like `={#0 rename this function to "total" }=`.
+4. Run `junior.scratch path/to/file.js`.
+5. Junior edits the file, stages it, and makes a commit.
 
-## The idea in one picture
+That is the whole idea.
 
-Before:
+## Why it works this way
+
+* You stay in control: Junior only changes the parts you marked.
+* You keep your history clean: every run ends with one commit.
+* You can always look first: `--dry-run` shows the result without writing anything.
+* You cannot lose work by accident: Junior refuses files that git does not already track.
+
+## Install
+
+Install it in your project:
+
+```sh
+npm install @faddymichel/junior
+```
+
+Or install it once for your whole machine:
+
+```sh
+npm install --global @faddymichel/junior
+```
+
+The command you run is called `junior.scratch`.
+
+If you installed it inside a project, run it like this:
+
+```sh
+npx junior.scratch index.js
+```
+
+## Requirements
+
+* Node.js with support for ES modules (`"type": "module"` style imports).
+* A git repository. Junior always works from the repository root.
+* An API key for one of the supported providers.
+
+## Markers
+
+A marker is how you talk to Junior inside your code.
+
+A marker starts with `={#` and ends with `}=`.
+Between them you write, in plain words, what you want.
+
+Example, before:
 
 ```js
 const items = [ 1, 2, 3 ];
 
-={ sum the items here }=
+={# sum the items here }=
 
 console .log ( total );
 ```
@@ -31,267 +78,168 @@ const total = items .reduce ( ( a, b ) => a + b, 0 );
 console .log ( total );
 ```
 
-Everything outside the markers is untouched. Not reformatted, not "improved", not moved.
+Things to know about markers:
 
----
-
-## How it works, step by step
-
-1. You write a block inside a file: `={ your instruction }=`
-2. You run Junior and name that file.
-3. Junior reads the **whole** file, so the model sees the full picture.
-4. Junior numbers every block it finds (`={#0 ... }=`, `={#1 ... }=`, ...).
-5. The model answers with JSON: one text per block, plus a commit message.
-6. Junior pastes each answer over its block and leaves the rest of the file alone.
-7. Junior stages the files it wrote and makes one git commit.
-
----
-
-## What you need
-
-* **Node.js 18 or newer**
-* A **git repository** (Junior refuses to run outside one)
-* An **API key** for the provider you want to use
-* The provider packages installed:
-
-```sh
-npm install @anthropic-ai/sdk @google/genai openai
-```
-
----
-
-## Setup
-
-Set the key for the provider you plan to use:
-
-```sh
-# Claude (the default)
-export ANTHROPIC_API_KEY="sk-ant-..."
-
-# Gemini
-export GEMINI_API_KEY="..."
-
-# OpenAI
-export OPENAI_API_KEY="sk-..."
-```
-
-That is the whole setup. There is no config file.
-
----
-
-## Your first edit
-
-1. Open a file that git already tracks.
-2. Add a block where you want new code:
-
-```js
-={ write a function that greets a name }=
-```
-
-3. Save the file.
-4. Run Junior on it:
-
-```sh
-node junior.js src/app.js
-```
-
-5. Read the commit:
-
-```sh
-git show
-```
-
-Don't like it? Undo the last commit and keep your files as they are now:
-
-```sh
-git reset --soft HEAD~1
-```
-
----
+* A marker can sit anywhere: in code, in comments, in Markdown, in plain text.
+* A marker can span many lines.
+* You can put several markers in one file.
+* You can put markers in several files in the same run.
+* Junior numbers the markers for you, in the order they appear in the file. You do not have to number them yourself.
+* The whole marker, from `={#` to `}=`, is replaced by the answer. The marker disappears.
+* A marker the model chooses not to answer stays exactly as it is.
 
 ## Running Junior
 
-One file:
+Give Junior the files you want it to look at:
 
 ```sh
-node junior.js src/app.js
+junior.scratch index.js README.md src/server.js
 ```
 
-Several files at once:
+What happens, step by step:
 
-```sh
-node junior.js src/app.js src/utils.js README.md
-```
+1. Junior finds the root of your git repository.
+2. It checks that every file you named is tracked by git. If one is not, it stops and changes nothing.
+3. It reads the full content of every file, so the model sees the whole picture, not only the marked parts.
+4. It numbers the markers and sends everything to the model.
+5. It reads the answer, puts each piece back where its marker was, and writes the files.
+6. It stages only the files it wrote, then commits them with the message the model wrote.
 
-Try it without touching anything:
+Notes:
 
-```sh
-node junior.js src/app.js --dry-run
-```
-
-Good to know:
-
-* The order of the files does not matter.
-* The same file named twice is only used once.
-* Paths are read relative to the **repository root**, not to your current folder.
-* Junior never guesses files. If you did not name it, it is not sent and not edited.
-
----
+* Files you name but that have no markers are still sent. They are useful context.
+* If you name the same file twice, Junior only counts it once.
+* If the model returns a file you never gave it, Junior stops and changes nothing.
+* If the model names a marker number that does not exist, Junior stops and changes nothing.
 
 ## Dry run
 
-`--dry-run` does everything except writing and committing.
+Want to look before anything is written? Add `--dry-run`:
 
-It prints:
-
-* the commit message the model wrote,
-* one line per file, with the block numbers that would change,
-* a small `- old` / `+ new` diff when the model replaced a whole file.
-
-Use it when you are unsure, when the file is important, or when you just want to see what the model understood.
-
----
-
-## Writing good blocks
-
-A block is simply:
-
-```
-={ your instruction in plain words }=
+```sh
+junior.scratch --dry-run index.js
 ```
 
-Tips that make a big difference:
+With `--dry-run`, Junior:
 
-* **Write intent, not code.** "sort the users by last login" beats half-written code.
-* **One job per block.** Two unrelated wishes in one block give messy results.
-* **Several small blocks are fine.** Junior numbers them for you.
-* **Blocks can span many lines.** Put a list of requirements inside if you need to.
-* **Do not write the number yourself.** Junior adds `#0`, `#1`, `#2` before sending.
-* **A block can replace existing code.** Wrap the old code's place with the markers and say what the new version should do.
+* prints the commit message it would have used,
+* prints which file got which marker numbers filled,
+* prints the changed lines when the model rewrote a whole file,
+* writes nothing, stages nothing, commits nothing.
 
-What happens to the markers:
+The flag can go anywhere in the command, before or after the file names.
 
-* The model's text replaces the **whole block, markers included**, so the markers disappear.
-* If the model skips a block, that block stays in your file **exactly as it was**, markers and all. Run Junior again if you still want it done.
+## Whole file answers
 
----
+Most of the time the model answers marker by marker.
 
-## Whole-file answers
+Sometimes a marker asks for something that cannot fit in one spot, for example:
 
-Most answers are block by block. Sometimes that is not enough, for example:
+* renaming something across the entire file,
+* adding an import at the top that the new code needs,
+* removing code that sits around the marker.
 
-* renaming something across the file,
-* deleting code around a block,
-* adding an `import` the new code needs.
+In that case the model may return the whole new content of the file instead.
+Junior accepts that and writes the file as given.
 
-In those cases the model may return the **entire new file** instead. Junior accepts it, and in a dry run it shows you a diff so you can see what moved.
+This is why `--dry-run` prints a before and after view for whole file answers: those answers can touch anything.
 
----
+## Commits
 
-## Choosing the provider
+Junior asks the model for a commit message in this shape:
 
-Pick one with the `JUNIOR_PROVIDER` variable:
+* a short title line,
+* then one bullet per file, saying what changed in it.
 
-* `claude` — the default, uses `claude-opus-5`, needs `ANTHROPIC_API_KEY`
-* `gemini` — uses `gemini-flash-latest`, needs a Google API key in your environment
-* `openAI` — uses `gpt-5.2`, needs `OPENAI_API_KEY`
+Junior then stages exactly the files it wrote and runs `git commit` with that message.
+
+If there was nothing to edit, Junior says so and makes no commit.
+
+## Providers
+
+Junior can talk to three providers. Pick one with the `JUNIOR_PROVIDER` environment variable.
+
+* `claude` — the default. Uses Anthropic. Needs `ANTHROPIC_API_KEY`.
+* `gemini` — uses Google. Needs a Google API key in your environment, as expected by the Google GenAI client.
+* `openAI` — uses OpenAI. Needs `OPENAI_API_KEY`.
 
 Examples:
 
 ```sh
-JUNIOR_PROVIDER=gemini node junior.js src/app.js
-JUNIOR_PROVIDER=openAI node junior.js src/app.js
+export ANTHROPIC_API_KEY=your-key
+junior.scratch index.js
 ```
-
-Any other value stops Junior with a clear message.
-
----
-
-## Settings
-
-All settings are environment variables:
-
-* `JUNIOR_PROVIDER` — `claude` (default), `gemini` or `openAI`
-* `JUNIOR_MAX_TOKENS` — how long an answer is allowed to be, default `32000`
-* `ANTHROPIC_API_KEY` — key for Claude
-* `OPENAI_API_KEY` — key for OpenAI
-* Google key for Gemini, read by the Google SDK from your environment
-
----
-
-## Safety rules Junior always follows
-
-* It only works inside a **git repository**.
-* It only touches files **git already tracks**. A brand new file must be `git add`-ed first.
-* It refuses any path that points **outside the repository**.
-* It refuses files you did not name.
-* It refuses block numbers that do not exist.
-* It stages **only** the files it actually wrote.
-* It makes one commit. It never pushes, never rebases, never deletes.
-
----
-
-## The commit message
-
-Junior asks the model to fill a small template:
-
-* a short title,
-* one line per file saying what changed there.
-
-The message is used as-is with `git commit -m`. If you want to reword it:
 
 ```sh
-git commit --amend
+export JUNIOR_PROVIDER=openAI
+export OPENAI_API_KEY=your-key
+junior.scratch index.js
 ```
 
----
+```sh
+export JUNIOR_PROVIDER=gemini
+junior.scratch index.js
+```
+
+If you set a provider name Junior does not know, it stops and tells you.
+
+## Environment variables
+
+* `JUNIOR_PROVIDER` — which provider to use: `claude`, `gemini`, or `openAI`. Default: `claude`.
+* `JUNIOR_MAX_TOKENS` — how long an answer Junior accepts. Default: `32000`.
+* `ANTHROPIC_API_KEY` — your key, when the provider is `claude`.
+* `OPENAI_API_KEY` — your key, when the provider is `openAI`.
+* Google API key — read from the environment by the Google client, when the provider is `gemini`.
+
+## Safety rules
+
+Junior is deliberately strict. It will stop and change nothing when:
+
+* you are not inside a git repository,
+* a file you named is not tracked by git,
+* a path points outside the repository,
+* a file cannot be read,
+* the answer is not valid JSON,
+* the answer was cut short because it hit the token limit,
+* the answer mentions a file Junior never read,
+* the answer mentions a marker number that does not exist.
+
+When Junior stops, it exits with an error and prints a message starting with `Junior:`.
 
 ## Messages you may see
 
-* **"give me files to work on!"** — you ran Junior without naming any file.
-* **"this is not a git repository, I give up!"** — run it inside a repository.
-* **"X is not in the repository, I give up!"** — git does not track that file yet.
-* **"I cannot read X!"** — wrong path, or no permission.
-* **"I refuse to touch X, it is outside the repository!"** — the path escapes the project.
-* **"my answer was cut short, give me fewer files!"** — the answer hit the token limit. Send fewer files, or raise `JUNIOR_MAX_TOKENS`.
-* **"my mind is not working well!"** — the provider failed, or the answer was not usable JSON. The details follow the message.
-* **"X has no block N, I give up!"** — the model named a block that does not exist. Nothing was written.
-* **"I never read X, I give up!"** — the model invented a file. Nothing was written.
-* **"I had nothing to edit!"** — the answer contained no edits at all.
-* **"I do not know the provider X!"** — check `JUNIOR_PROVIDER`.
+* `Junior: give me files to work on!` — you ran it with no file names.
+* `Junior: "x" is not in the repository, I give up!` — git does not track that file, or it sits outside the repository.
+* `Junior: I cannot read "x"!` — the file could not be opened.
+* `Junior: my answer was cut short, give me fewer files!` — the answer hit the token limit. Send fewer files, or raise `JUNIOR_MAX_TOKENS`.
+* `Junior: my mind is not working well!` — the provider failed, or the answer could not be understood. The real reason follows.
+* `Junior: "x" has no block N, I give up!` — the answer named a marker that is not in that file.
+* `Junior: I never read "x", I give up!` — the answer invented a file.
+* `Junior: I had nothing to edit!` — the answer contained no edits, so nothing was written or committed.
+* `Junior: I refuse to touch "x", it is outside the repository!` — the path escapes the repository root.
+* `Junior: I do not know the provider "x"!` — check `JUNIOR_PROVIDER`.
 
-When Junior gives up, it gives up **before writing anything**. Your files are safe.
+## Tips
 
----
+* Send fewer files per run. Shorter answers are faster, cheaper, and less likely to be cut short.
+* Still send the files the change depends on, even without markers. Context helps.
+* Write markers the way you would write a note to a teammate: short, direct, one job each.
+* Commit or stash your own work before a run, so the commit Junior makes stays clean.
+* Use `--dry-run` the first few times, until you trust the result.
 
-## Habits that work well
+## Use it from code
 
-* Commit your own work **before** running Junior, so the diff is easy to read.
-* Start with `--dry-run` on files you care about.
-* Send **few files per run**. Long answers get cut short.
-* Keep blocks short and specific.
-* Read the diff before moving on. Junior is a junior, not an oracle.
-* Markers inside documentation examples count as real blocks, so be careful when you let Junior edit a file that *talks about* markers.
-
----
-
-## Using Junior from code
-
-Junior is a class with one entry point:
+Junior is also a class you can import:
 
 ```js
-import Junior from './index.js';
+import Junior from '@faddymichel/junior';
 
-await new Junior () .main ( 'src/app.js', 'src/utils.js' );
-await new Junior () .main ( 'src/app.js', '--dry-run' );
+await new Junior () .main ( 'index.js', '--dry-run' );
 ```
 
-Errors are thrown as plain strings, already written for humans.
+`main` takes the same arguments as the command line, one per item.
+It throws a message string when something goes wrong, so wrap it in `try` / `catch`.
 
----
+## License
 
-## What is in this project
-
-* `index.js` — the whole tool: marker handling, git work, provider calls.
-* `instructions.md` — the prompt sent to the model, telling it how to answer. Edit it to change Junior's behaviour.
-* `README.md` — this file.
+Unlicense.

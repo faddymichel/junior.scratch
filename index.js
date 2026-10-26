@@ -19,7 +19,7 @@ export default class Junior {
 // what every provider throws when the model ran into its output limit
 #cutShort = 'Junior: my answer was cut short, give me fewer files!';
 
-// the ranges the user marked for editing, "={ ... }="
+// the ranges the user marked for editing, "={#0 ... }="
 #marker = /=\{[\s\S]*?\}=/g;
 
 async main ( ... argv ) {
@@ -38,7 +38,7 @@ return;
 
 }
 
-// every path the user gives is read and written relative to the repository root
+// the repository root, found from wherever inside it we are run
 const root = this .#root ();
 
 // we only work on files the repository already tracks
@@ -75,9 +75,9 @@ const input = JSON .stringify ( {
 
 instructions: this .#instructions,
 files: context,
-commit: `={ write a title for your commit }=
+commit: `={#1 write a title for your commit }=
 
-${ files .map ( file => `* ${ file }: ={ write what you edited in this file }=` ) .join ( '\n' ) }`
+${ files .map ( file => `* ${ file }: ={#2 write what you edited in this file }=` ) .join ( '\n' ) }`
 
 } );
 
@@ -159,9 +159,11 @@ for ( const [ file, output ] of Object .entries ( outputs ) ) {
 if ( ! this .#tracked ( root, file ) )
 throw `Junior: "${ file }" is not in the repository, I give up!`;
 
-writeFileSync ( this .#resolve ( root, file ), output );
+const path = this .#resolve ( root, file );
 
-written .push ( file );
+writeFileSync ( path, output );
+
+written .push ( path );
 
 }
 
@@ -308,10 +310,10 @@ return status === 0;
 
 };
 
-// turn a user path into an absolute one, refusing anything outside the repository
+// turn a path, given from wherever we are run, into an absolute one, refusing anything outside the repository
 #resolve ( root, file ) {
 
-const path = resolve ( root, file );
+const path = resolve ( process .cwd (), file );
 const inside = relative ( root, path );
 
 if ( inside === '' || inside .startsWith ( '..' ) || isAbsolute ( inside ) )

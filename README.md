@@ -48,7 +48,7 @@ npx junior.scratch index.js
 ## Requirements
 
 * Node.js with support for ES modules (`"type": "module"` style imports).
-* A git repository. Junior always works from the repository root.
+* A git repository. Junior always works from the repository root. * A git repository. You can run Junior from any directory inside it, and the paths you give are read and written relative to where you run it.
 * An API key for one of the supported providers.
 
 ## Markers

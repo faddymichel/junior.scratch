@@ -137,3 +137,28 @@ That is what makes 3 cheap — instead of dropping the partial text we keep it, 
 Streaming is what makes the net possible, it is not the net.
 
 So the ceiling stays where it was, on the answer, and the only way under it is to make the answer smaller. That is 1.
+
+## the actual maximums, per model
+
+The number we care about is the **output** window, the second column, not the context window:
+
+| provider | model | max output tokens | context window |
+| --- | --- | --- | --- |
+| Anthropic | Claude Sonnet 4 | 64000 | 200000 |
+| Anthropic | Claude 3.7 Sonnet | 64000 (128000 behind a beta header) | 200000 |
+| Anthropic | Claude Opus 4 | 32000 | 200000 |
+| Anthropic | Claude 3.5 Sonnet / 3.5 Haiku | 8192 | 200000 |
+| Anthropic | Claude 3 Haiku | 4096 | 200000 |
+| OpenAI | o3 / o4-mini | 100000 | 200000 |
+| OpenAI | GPT-4.1 (mini, nano too) | 32768 | 1047576 |
+| OpenAI | GPT-4o / 4o-mini | 16384 | 128000 |
+| Google | Gemini 2.5 Pro / 2.5 Flash | 65536 | 1048576 |
+| Google | Gemini 1.5 Pro / 1.5 Flash | 8192 | 1048576 (2097152 on 1.5 Pro) |
+
+Three things fall out of that table, and they are exactly 4:
+
+* **32000 is wrong in both directions.** It leaves half the window unused on Sonnet 4, two thirds on o3, and it is four times *over* the limit on Claude 3.5 Sonnet or Gemini 1.5, where the provider rejects the request outright instead of truncating. A single hardcoded number cannot be right for a list that spans 4096 to 100000, so the default has to come from the model id, with the env value only overriding it when it is set.
+* **The ratio is the real problem.** Context is 200000 to 2000000, output is 4096 to 100000: models are allowed to read ten to a hundred times more than they are allowed to write. Any design that echoes the input back into the output is fighting that ratio and loses as soon as the run gets interesting.
+* **Even the best ceiling is small.** 100000 tokens is roughly 400000 characters, and that is the single most generous model on the list; the one we actually run is more likely 64000, so ~256000 characters, JSON escaping included. A handful of source files plus a review file reaches that without trying.
+
+So raising the number buys headroom, not a fix. 4 stops us from throwing away window we already paid for, and 1 is still what removes the limitation.

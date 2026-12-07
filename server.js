@@ -6,10 +6,10 @@ try {
 
 await new Junior ( ) .main ( ... process .argv .slice ( 2 ) );
 
-} catch ( issue ) {
+} catch ( error ) {
 
 process .exitCode = -1;
 
-console .error ( 'Junior:', issue );
+console .error ( error );
 
 }

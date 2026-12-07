@@ -63,7 +63,7 @@ Example, before:
 ```js
 const items = [ 1, 2, 3 ];
 
-={# sum the items here }=
+={ sum the items here }=
 
 console .log ( total );
 ```
@@ -85,7 +85,7 @@ Things to know about markers:
 * You can put several markers in one file.
 * You can put markers in several files in the same run.
 * Junior numbers the markers for you, in the order they appear in the file. You do not have to number them yourself.
-* The whole marker, from `={#` to `}=`, is replaced by the answer. The marker disappears.
+* The whole marker, from `={` to `}=`, is replaced by the answer. The marker disappears.
 * A marker the model chooses not to answer stays exactly as it is.
 
 ## Running Junior

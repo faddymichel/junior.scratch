@@ -530,7 +530,7 @@ async openAI ( input ) {
 
 const response = await this .#openAIAPI .responses .create ( {
 
-model: 'gpt-5.2',
+model: 'gpt-3.5-turbo',
 instructions: this .#instructions,
 input,
 max_output_tokens: this .#maxTokens
